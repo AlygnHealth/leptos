@@ -91,6 +91,48 @@ macro_rules! unwrap_signal {
     }};
 }
 
+/// `Option::unwrap_or_else(unwrap_signal!(..))` without the closure, so
+/// the panic is reported at the caller of the signal method rather than
+/// inside this file: a closure cannot carry `#[track_caller]`, and a
+/// release build's panic location was always a line of `traits.rs`,
+/// which names no call site.
+#[doc(hidden)]
+pub trait OrDisposed<T> {
+    /// The value, or the disposed-signal panic at the caller's location.
+    #[track_caller]
+    fn or_disposed(self, signal: &(impl DefinedAt + ?Sized)) -> T;
+}
+
+impl<T> OrDisposed<T> for Option<T> {
+    #[track_caller]
+    #[inline(always)]
+    fn or_disposed(self, signal: &(impl DefinedAt + ?Sized)) -> T {
+        match self {
+            Some(value) => value,
+            None => panic_disposed(signal.defined_at()),
+        }
+    }
+}
+
+#[cold]
+#[track_caller]
+#[inline(never)]
+fn panic_disposed(_defined_at: Option<&'static Location<'static>>) -> ! {
+    #[cfg(any(debug_assertions, leptos_debuginfo))]
+    {
+        panic!(
+            "{}",
+            panic_getting_disposed_signal(_defined_at, Location::caller())
+        );
+    }
+    #[cfg(not(any(debug_assertions, leptos_debuginfo)))]
+    {
+        panic!(
+            "Tried to access a reactive value that has already been disposed."
+        );
+    }
+}
+
 /// Allows disposing an arena-allocated signal before its owner has been disposed.
 pub trait Dispose {
     /// Disposes of the signal. This:
@@ -174,7 +216,7 @@ pub trait ReadUntracked: Sized + DefinedAt {
     #[track_caller]
     fn read_untracked(&self) -> Self::Value {
         self.try_read_untracked()
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 
     /// This is a backdoor to allow overriding the [`Read::try_read`] implementation despite it being auto implemented.
@@ -203,7 +245,7 @@ pub trait Read: DefinedAt {
     /// Panics if you try to access a signal that has been disposed.
     #[track_caller]
     fn read(&self) -> Self::Value {
-        self.try_read().unwrap_or_else(unwrap_signal!(self))
+        self.try_read().or_disposed(self)
     }
 }
 
@@ -261,17 +303,19 @@ pub trait Write: Sized + DefinedAt + Notify {
     ///
     /// # Panics
     /// Panics if you try to access a signal that has been disposed.
+    #[track_caller]
     fn write(&self) -> impl UntrackableGuard<Target = Self::Value> {
-        self.try_write().unwrap_or_else(unwrap_signal!(self))
+        self.try_write().or_disposed(self)
     }
 
     /// Returns a guard that will not notify subscribers when dropped.
     ///
     /// # Panics
     /// Panics if you try to access a signal that has been disposed.
+    #[track_caller]
     fn write_untracked(&self) -> impl DerefMut<Target = Self::Value> {
         self.try_write_untracked()
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -296,7 +340,7 @@ pub trait WithUntracked: DefinedAt {
     #[track_caller]
     fn with_untracked<U>(&self, fun: impl FnOnce(&Self::Value) -> U) -> U {
         self.try_with_untracked(fun)
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -331,7 +375,7 @@ pub trait With: DefinedAt {
     /// Panics if you try to access a signal that has been disposed.
     #[track_caller]
     fn with<U>(&self, fun: impl FnOnce(&Self::Value) -> U) -> U {
-        self.try_with(fun).unwrap_or_else(unwrap_signal!(self))
+        self.try_with(fun).or_disposed(self)
     }
 }
 
@@ -364,7 +408,7 @@ pub trait GetUntracked: DefinedAt {
     #[track_caller]
     fn get_untracked(&self) -> Self::Value {
         self.try_get_untracked()
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -397,7 +441,7 @@ pub trait Get: DefinedAt {
     /// Panics if you try to access a signal that has been disposed.
     #[track_caller]
     fn get(&self) -> Self::Value {
-        self.try_get().unwrap_or_else(unwrap_signal!(self))
+        self.try_get().or_disposed(self)
     }
 }
 
@@ -438,7 +482,7 @@ pub trait UpdateUntracked: DefinedAt {
         fun: impl FnOnce(&mut Self::Value) -> U,
     ) -> U {
         self.try_update_untracked(fun)
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 
     /// Updates the value by applying a function, returning the value returned by that function,
@@ -710,7 +754,7 @@ pub trait ReadValue: Sized + DefinedAt {
     /// Panics if you try to access a value that has been disposed.
     #[track_caller]
     fn read_value(&self) -> Self::Value {
-        self.try_read_value().unwrap_or_else(unwrap_signal!(self))
+        self.try_read_value().or_disposed(self)
     }
 }
 
@@ -735,7 +779,7 @@ pub trait WithValue: DefinedAt {
     #[track_caller]
     fn with_value<U>(&self, fun: impl FnOnce(&Self::Value) -> U) -> U {
         self.try_with_value(fun)
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -770,7 +814,7 @@ pub trait GetValue: DefinedAt {
     /// Panics if you try to access a value that has been disposed.
     #[track_caller]
     fn get_value(&self) -> Self::Value {
-        self.try_get_value().unwrap_or_else(unwrap_signal!(self))
+        self.try_get_value().or_disposed(self)
     }
 }
 
@@ -802,7 +846,7 @@ pub trait WriteValue: Sized + DefinedAt {
     /// Panics if you try to access a value that has been disposed.
     #[track_caller]
     fn write_value(&self) -> UntrackedWriteGuard<Self::Value> {
-        self.try_write_value().unwrap_or_else(unwrap_signal!(self))
+        self.try_write_value().or_disposed(self)
     }
 }
 

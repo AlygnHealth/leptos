@@ -1,9 +1,8 @@
 use crate::{
     traits::{
         DefinedAt, Get, GetUntracked, Read, ReadUntracked, Track, With,
-        WithUntracked,
+        OrDisposed, WithUntracked,
     },
-    unwrap_signal,
 };
 use std::panic::Location;
 
@@ -43,7 +42,7 @@ pub trait ReadUntrackedOptional: Sized + DefinedAt {
     #[track_caller]
     fn read_untracked(&self) -> Self::Value {
         self.try_read_untracked()
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -78,7 +77,7 @@ pub trait ReadOptional: DefinedAt {
     /// Panics if you try to access a signal that has been disposed.
     #[track_caller]
     fn read(&self) -> Self::Value {
-        self.try_read().unwrap_or_else(unwrap_signal!(self))
+        self.try_read().or_disposed(self)
     }
 }
 
@@ -121,7 +120,7 @@ pub trait WithUntrackedOptional: DefinedAt {
         fun: impl FnOnce(Option<&Self::Value>) -> U,
     ) -> U {
         self.try_with_untracked(fun)
-            .unwrap_or_else(unwrap_signal!(self))
+            .or_disposed(self)
     }
 }
 
@@ -164,7 +163,7 @@ pub trait WithOptional: DefinedAt {
     /// Panics if you try to access a signal that has been disposed.
     #[track_caller]
     fn with<U>(&self, fun: impl FnOnce(Option<&Self::Value>) -> U) -> U {
-        self.try_with(fun).unwrap_or_else(unwrap_signal!(self))
+        self.try_with(fun).or_disposed(self)
     }
 }
 
